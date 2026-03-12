@@ -1,0 +1,27 @@
+# Maritime Vessel Identity Resolution System - Backend
+# Core data processing
+pandas>=1.5.0
+numpy>=1.23.0
+
+# Data validation
+pydantic>=2.0.0
+
+# OpenAI integration
+openai>=1.0.0
+
+# OpenAI Agent SDK (LLM-based multi-agent orchestration)
+openai-agents>=0.0.7
+
+# Fuzzy matching for entity resolution
+rapidfuzz>=3.0.0
+
+# Neo4j graph database
+neo4j>=5.0.0
+
+# FastAPI for REST endpoints
+fastapi>=0.100.0
+uvicorn[standard]>=0.22.0
+python-multipart>=0.0.6
+
+# CORS support
+python-multipart>=0.0.6

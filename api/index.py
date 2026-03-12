@@ -13,9 +13,9 @@ print("=" * 70)
 print(f"Working directory: {Path.cwd()}")
 print(f"Python version: {sys.version}")
 
-# Add src to Python path (src folder is in same directory as this file)
-sys.path.insert(0, str(Path(__file__).parent))
-print(f"📁 Added to sys.path: {Path(__file__).parent}/src")
+# Add src to Python path (src folder is in parent directory)
+sys.path.insert(0, str(Path(__file__).parent.parent))
+print(f"📁 Added to sys.path: {Path(__file__).parent.parent}/src")
 
 # Try to import the real app
 app = None
