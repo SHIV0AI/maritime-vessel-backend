@@ -245,7 +245,11 @@ async def load_dataset(path: str):
 
 @app.get("/api/load-default")
 async def load_default_dataset():
-    """Auto-load the default case study dataset."""
+    """Auto-load the default case study dataset.
+    
+    Returns 200 OK even if no default dataset is found,
+    with a flag indicating availability.
+    """
     try:
         # Try to find the CSV file in various possible locations
         # Works in both local and Vercel deployments
@@ -253,32 +257,55 @@ async def load_default_dataset():
             # Local development
             Path(__file__).resolve().parent.parent.parent / "case_study_dataset_202509152039.csv",
             Path(__file__).resolve().parent.parent.parent.parent / "case_study_dataset_202509152039.csv",
-            # Vercel deployment (in api folder)
-            Path(__file__).resolve().parent.parent.parent.parent / "api" / "case_study_dataset_202509152039.csv",
+            # Vercel deployment (project root)
+            Path("/var/task/case_study_dataset_202509152039.csv"),  # Vercel Serverless function paths
+            Path("/tmp/case_study_dataset_202509152039.csv"),
+            # Check current working directory
+            Path.cwd() / "case_study_dataset_202509152039.csv",
         ]
         
         csv_path = None
         for p in possible_paths:
-            if p.exists():
-                csv_path = p
-                break
+            try:
+                if p.exists():
+                    csv_path = p
+                    break
+            except Exception:
+                # Some paths might not be valid (permissions, etc)
+                continue
         
         if not csv_path:
-            raise HTTPException(status_code=404, detail="Default dataset not found")
+            # Return 200 OK with flag indicating no default dataset available
+            return {
+                "status": "ok",
+                "available": False,
+                "message": "No default dataset found. Please upload a CSV file to get started.",
+                "records": 0,
+                "columns": []
+            }
         
+        # Load the CSV file
         state.df = pd.read_csv(csv_path, low_memory=False)
         state.validation_results = None
         state.validation_summary = None
         state.graph_built = False
         return {
             "status": "ok",
+            "available": True,
+            "message": "Default dataset loaded successfully",
             "records": len(state.df),
             "columns": list(state.df.columns),
         }
-    except HTTPException:
-        raise
     except Exception as e:
-        raise HTTPException(status_code=400, detail=str(e))
+        # Log the error but still return 200 with available=False
+        print(f"⚠️  Error loading default dataset: {e}")
+        return {
+            "status": "ok",
+            "available": False,
+            "message": f"Could not load default dataset: {str(e)}",
+            "records": 0,
+            "columns": []
+        }
 
 
 @app.post("/api/analyze")
