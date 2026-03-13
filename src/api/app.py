@@ -57,7 +57,7 @@ except ImportError as e:
 
 # Import Neo4j clients
 try:
-    from api.neo4j_client import Neo4jClient, InMemoryGraphDB
+    from .neo4j_client import Neo4jClient, InMemoryGraphDB
 except ImportError as e:
     print(f"⚠️  Could not import Neo4j clients: {e}")
     # Create stub classes for fallback
@@ -66,14 +66,29 @@ except ImportError as e:
             raise RuntimeError(f"Neo4jClient not available: {e}")
     
     class InMemoryGraphDB:
+        def __init__(self):
+            self.nodes = {}
+            self.relationships = []
+        
         def initialize(self):
             pass
-    
-    InMemoryGraphDB = InMemoryGraphDB
+        
+        def create_constraints(self):
+            pass
+        
+        def seed_ontology(self):
+            pass
+        
+        def clear_all(self):
+            self.nodes.clear()
+            self.relationships.clear()
+        
+        def ingest_vessel(self, record, validation_status="valid", validation_errors=None):
+            return {"nodes": 0, "relationships": 0, "status": "skipped"}
 
 # Import KG router
 try:
-    from api.kg_router import router as kg_router, set_graph_state
+    from .kg_router import router as kg_router, set_graph_state
 except ImportError as e:
     print(f"⚠️  Could not import kg_router: {e}")
     from fastapi import APIRouter
