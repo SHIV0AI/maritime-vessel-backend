@@ -247,64 +247,126 @@ async def load_dataset(path: str):
 async def load_default_dataset():
     """Auto-load the default case study dataset.
     
-    Returns 200 OK even if no default dataset is found,
-    with a flag indicating availability.
+    Searches multiple paths to support both local development and Vercel deployments.
+    Returns 200 OK with available flag to indicate if dataset was found.
     """
+    import os
+    
     try:
-        # Try to find the CSV file in various possible locations
-        # Works in both local and Vercel deployments
+        # CSV filename constant
+        CSV_FILENAME = "case_study_dataset_202509152039.csv"
+        
+        # Build list of possible paths
+        # More comprehensive search for different deployment scenarios
+        script_dir = Path(__file__).resolve().parent
+        api_dir = script_dir.parent
+        src_dir = api_dir.parent
+        backend_dir = src_dir.parent
+        project_root = backend_dir.parent
+        
         possible_paths = [
-            # Local development
-            Path(__file__).resolve().parent.parent.parent / "case_study_dataset_202509152039.csv",
-            Path(__file__).resolve().parent.parent.parent.parent / "case_study_dataset_202509152039.csv",
-            # Vercel deployment (project root)
-            Path("/var/task/case_study_dataset_202509152039.csv"),  # Vercel Serverless function paths
-            Path("/tmp/case_study_dataset_202509152039.csv"),
-            # Check current working directory
-            Path.cwd() / "case_study_dataset_202509152039.csv",
+            # Local development - relative to app.py
+            script_dir / CSV_FILENAME,
+            api_dir / CSV_FILENAME,
+            src_dir / CSV_FILENAME,
+            backend_dir / CSV_FILENAME,
+            project_root / CSV_FILENAME,
+            
+            # Vercel serverless paths
+            Path("/var/task") / CSV_FILENAME,
+            Path("/var/task/api") / CSV_FILENAME,
+            Path("/var/task/src") / CSV_FILENAME,
+            
+            # Temporary storage
+            Path("/tmp") / CSV_FILENAME,
+            
+            # Current working directory
+            Path.cwd() / CSV_FILENAME,
+            
+            # Environment variable path if set
+            Path(os.environ.get("CSV_FILE_PATH", "")) if os.environ.get("CSV_FILE_PATH") else None,
         ]
         
+        # Filter out None values
+        possible_paths = [p for p in possible_paths if p is not None]
+        
+        # Debug logging
+        debug_paths = [str(p) for p in possible_paths[:5]]
+        print(f"🔍 CSV Search Paths: {debug_paths}...")
+        print(f"📁 Current Working Directory: {Path.cwd()}")
+        
         csv_path = None
+        found_details = []
+        
         for p in possible_paths:
             try:
-                if p.exists():
+                exists = p.exists()
+                found_details.append(f"{p}: {exists}")
+                if exists:
                     csv_path = p
+                    print(f"✅ Found CSV at: {csv_path}")
                     break
-            except Exception:
-                # Some paths might not be valid (permissions, etc)
+            except Exception as e:
+                found_details.append(f"{p}: ERROR - {str(e)}")
                 continue
         
         if not csv_path:
-            # Return 200 OK with flag indicating no default dataset available
+            print(f"⚠️  CSV not found in any path. Checked: {len(possible_paths)} locations")
             return {
                 "status": "ok",
                 "available": False,
                 "message": "No default dataset found. Please upload a CSV file to get started.",
                 "records": 0,
-                "columns": []
+                "columns": [],
+                "debug_paths": found_details[:10],  # Return first 10 attempts for debugging
             }
         
-        # Load the CSV file
-        state.df = pd.read_csv(csv_path, low_memory=False)
-        state.validation_results = None
-        state.validation_summary = None
-        state.graph_built = False
-        return {
-            "status": "ok",
-            "available": True,
-            "message": "Default dataset loaded successfully",
-            "records": len(state.df),
-            "columns": list(state.df.columns),
-        }
+        try:
+            # Load the CSV file
+            state.df = pd.read_csv(csv_path, low_memory=False)
+            state.validation_results = None
+            state.validation_summary = None
+            state.graph_built = False
+            
+            print(f"📊 Dataset loaded: {len(state.df)} records, {len(state.df.columns)} columns")
+            
+            return {
+                "status": "ok",
+                "available": True,
+                "message": f"Default dataset loaded successfully from {csv_path}",
+                "records": len(state.df),
+                "columns": list(state.df.columns),
+                "path": str(csv_path),  # Return path for debugging
+            }
+        except pd.errors.ParserError as e:
+            print(f"❌ CSV Parser Error: {str(e)}")
+            return {
+                "status": "ok",
+                "available": False,
+                "message": f"CSV format error: {str(e)}",
+                "records": 0,
+                "columns": [],
+            }
+        except Exception as e:
+            print(f"❌ CSV Read Error: {str(e)}")
+            return {
+                "status": "ok",
+                "available": False,
+                "message": f"Could not read CSV: {str(e)}",
+                "records": 0,
+                "columns": [],
+            }
+            
     except Exception as e:
-        # Log the error but still return 200 with available=False
-        print(f"⚠️  Error loading default dataset: {e}")
+        print(f"❌ Unexpected error in load_default: {str(e)}")
+        import traceback
+        traceback.print_exc()
         return {
             "status": "ok",
             "available": False,
-            "message": f"Could not load default dataset: {str(e)}",
+            "message": f"Unexpected error: {str(e)}",
             "records": 0,
-            "columns": []
+            "columns": [],
         }
 
 
@@ -672,6 +734,129 @@ No direct match found. Try asking about:
         traceback.print_exc()
         return ChatResponse(answer=f"Error executing query: {e}")
 
+
+
+@app.post("/api/configure-csv")
+async def configure_csv(csv_path: str = None):
+    """
+    Configure the CSV file path for the application.
+    Useful for Vercel deployments where the file path differs from local dev.
+    
+    Can be called with:
+    - Query param: ?csv_path=/path/to/file.csv
+    - JSON body: {"csv_path": "/path/to/file.csv"}
+    """
+    try:
+        if not csv_path or csv_path.strip() == "":
+            return {
+                "status": "error",
+                "message": "csv_path is required",
+                "available": False,
+            }
+        
+        path = Path(csv_path)
+        
+        if not path.exists():
+            return {
+                "status": "error",
+                "message": f"File not found at: {csv_path}",
+                "available": False,
+                "checked_path": str(path),
+            }
+        
+        try:
+            state.df = pd.read_csv(path, low_memory=False)
+            state.validation_results = None
+            state.validation_summary = None
+            state.graph_built = False
+            
+            print(f"✅ CSV configured from: {csv_path}")
+            print(f"📊 Loaded: {len(state.df)} records, {len(state.df.columns)} columns")
+            
+            return {
+                "status": "ok",
+                "available": True,
+                "message": f"CSV loaded successfully from {csv_path}",
+                "records": len(state.df),
+                "columns": list(state.df.columns),
+                "path": str(path),
+            }
+        except pd.errors.ParserError as e:
+            print(f"❌ CSV Parser Error: {str(e)}")
+            return {
+                "status": "error",
+                "message": f"CSV format error: {str(e)}",
+                "available": False,
+                "path": str(path),
+            }
+        except Exception as e:
+            print(f"❌ CSV Read Error: {str(e)}")
+            return {
+                "status": "error",
+                "message": f"Could not read CSV: {str(e)}",
+                "available": False,
+                "path": str(path),
+            }
+            
+    except Exception as e:
+        print(f"❌ Unexpected error in configure_csv: {str(e)}")
+        import traceback
+        traceback.print_exc()
+        return {
+            "status": "error",
+            "message": f"Unexpected error: {str(e)}",
+            "available": False,
+        }
+
+
+@app.get("/api/csv-paths")
+async def get_csv_paths():
+    """
+    Debug endpoint: returns all CSV search paths being checked.
+    Useful for troubleshooting Vercel deployments.
+    """
+    import os
+    
+    script_dir = Path(__file__).resolve().parent
+    api_dir = script_dir.parent
+    src_dir = api_dir.parent
+    backend_dir = src_dir.parent
+    project_root = backend_dir.parent
+    
+    CSV_FILENAME = "case_study_dataset_202509152039.csv"
+    
+    possible_paths = [
+        script_dir / CSV_FILENAME,
+        api_dir / CSV_FILENAME,
+        src_dir / CSV_FILENAME,
+        backend_dir / CSV_FILENAME,
+        project_root / CSV_FILENAME,
+        Path("/var/task") / CSV_FILENAME,
+        Path("/var/task/api") / CSV_FILENAME,
+        Path("/var/task/src") / CSV_FILENAME,
+        Path("/tmp") / CSV_FILENAME,
+        Path.cwd() / CSV_FILENAME,
+    ]
+    
+    # If CSV_FILE_PATH env var is set, include it
+    if os.environ.get("CSV_FILE_PATH"):
+        possible_paths.append(Path(os.environ.get("CSV_FILE_PATH")))
+    
+    paths_info = []
+    for p in possible_paths:
+        paths_info.append({
+            "path": str(p),
+            "exists": p.exists() if p else False,
+            "absolute": str(p.absolute()) if p else None,
+        })
+    
+    return {
+        "cwd": str(Path.cwd()),
+        "script_dir": str(script_dir),
+        "paths_checked": paths_info,
+        "env_csv_path": os.environ.get("CSV_FILE_PATH"),
+        "total_paths": len(paths_info),
+    }
 
 
 @app.get("/api/status", response_model=StatusResponse)
